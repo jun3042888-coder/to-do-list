@@ -1,0 +1,1147 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Focus To-Do | 미니 포모도로 & 할 일 관리</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background-color: #f8fafc;
+      color: #0f172a;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    /* 드래그 중인 카드 시각적 피드백 */
+    .todo-item.dragging {
+      opacity: 0.5;
+      transform: scale(0.99);
+      box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.08);
+      border-color: #6366f1;
+    }
+
+    .todo-item.drag-over-top {
+      border-top: 2px solid #4f46e5;
+    }
+
+    .todo-item.drag-over-bottom {
+      border-bottom: 2px solid #4f46e5;
+    }
+
+    /* 커스텀 스크롤바 */
+    ::-webkit-scrollbar {
+      width: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 9999px;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col items-center py-6 px-4 sm:py-10">
+
+  <!-- 메인 컨테이너 -->
+  <div class="w-full max-w-4xl space-y-6">
+
+    <!-- 상단 헤더 & 미니 포모도로 대시보드 -->
+    <header class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+      
+      <!-- 좌측: 요약 대시보드 -->
+      <div id="dashboardCard" class="lg:col-span-12 bg-white border border-slate-200/80 rounded-2xl p-5 sm:p-6 shadow-sm flex flex-col justify-between transition-all duration-300">
+        <div class="flex items-start justify-between gap-4">
+          <div>
+            <div class="flex items-center gap-2">
+              <span class="inline-block w-2.5 h-2.5 rounded-full bg-indigo-600"></span>
+              <h1 class="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">Focus To-Do</h1>
+            </div>
+            <p id="todayDateText" class="text-xs sm:text-sm text-slate-500 mt-1"></p>
+          </div>
+
+          <!-- 브라우저 localStorage 저장 상태 표시 -->
+          <div id="saveBadge" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-600 transition-colors" title="외부 서버 없이 현재 웹 브라우저(localStorage)에만 저장됩니다">
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+            <span id="saveBadgeText">브라우저 저장됨</span>
+          </div>
+        </div>
+
+        <!-- 진행률 바 & 통계 -->
+        <div class="mt-5 pt-4 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div class="flex items-center gap-4 text-sm">
+            <div>
+              <span class="text-slate-400 text-xs block">전체</span>
+              <span id="statTotal" class="font-semibold text-slate-800 text-base">0</span>
+            </div>
+            <div class="w-px h-7 bg-slate-200"></div>
+            <div>
+              <span class="text-slate-400 text-xs block">남은 할 일</span>
+              <span id="statActive" class="font-semibold text-indigo-600 text-base">0</span>
+            </div>
+            <div class="w-px h-7 bg-slate-200"></div>
+            <div>
+              <span class="text-slate-400 text-xs block">완료</span>
+              <span id="statCompleted" class="font-semibold text-emerald-600 text-base">0</span>
+            </div>
+          </div>
+
+          <div class="flex-1 max-w-xs w-full">
+            <div class="flex justify-between text-xs text-slate-500 mb-1.5">
+              <span>달성률</span>
+              <span id="statPercent" class="font-semibold text-slate-700">0%</span>
+            </div>
+            <div class="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+              <div id="progressBar" class="h-full bg-indigo-600 rounded-full transition-all duration-300" style="width: 0%"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 우측: 미니 포모도로 집중 타이머 패널 (작업 선택 시 활성화) -->
+      <div id="pomodoroPanel" class="hidden lg:col-span-5 bg-slate-900 text-white rounded-2xl p-5 sm:p-6 shadow-md flex flex-col justify-between relative overflow-hidden">
+        <!-- 상단 라벨 및 닫기 버튼 -->
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <span id="timerStatusDot" class="w-2 h-2 rounded-full bg-amber-400"></span>
+            <span class="text-xs font-semibold uppercase tracking-wider text-slate-300">포모도로 집중 타이머</span>
+          </div>
+          <button
+            id="closeTimerBtn"
+            type="button"
+            title="타이머 닫기"
+            class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+            aria-label="타이머 닫기"
+          >
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+
+        <!-- 선택된 작업 제목 & 남은 시간 -->
+        <div class="my-4">
+          <p id="timerTaskTitle" class="text-sm text-slate-300 truncate font-medium">작업을 선택하세요</p>
+          <div class="flex items-baseline justify-between mt-1">
+            <span id="timerDisplay" class="text-4xl sm:text-5xl font-bold tracking-tight tabular-nums">25:00</span>
+            <span id="timerSessionBadge" class="text-xs px-2 py-0.5 rounded-md bg-slate-800 text-slate-300">25분 집중</span>
+          </div>
+        </div>
+
+        <!-- 타이머 컨트롤 버튼 -->
+        <div class="flex items-center gap-2 pt-2">
+          <button
+            id="toggleTimerBtn"
+            type="button"
+            class="flex-1 py-2.5 px-4 rounded-xl bg-indigo-500 hover:bg-indigo-400 active:scale-[0.99] text-white text-sm font-semibold transition-all flex items-center justify-center gap-1.5"
+          >
+            <span id="toggleTimerIcon">▶</span>
+            <span id="toggleTimerText">시작</span>
+          </button>
+          <button
+            id="resetTimerBtn"
+            type="button"
+            class="py-2.5 px-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm font-medium transition-colors"
+            title="25분으로 초기화"
+          >
+            초기화
+          </button>
+        </div>
+      </div>
+
+    </header>
+
+    <!-- 알림 배너 (타이머 완료 등 시스템 메시지용) -->
+    <div id="toastBanner" class="hidden items-center justify-between gap-3 px-4 py-3 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-900 text-sm shadow-sm">
+      <div class="flex items-center gap-2">
+        <span class="font-semibold">알림</span>
+        <span id="toastMessage">25분 집중 세션이 완료되었습니다.</span>
+      </div>
+      <button id="dismissToastBtn" type="button" class="text-xs font-semibold text-indigo-700 hover:underline">닫기</button>
+    </div>
+
+    <!-- 할 일 입력 폼 -->
+    <section class="bg-white border border-slate-200/80 rounded-2xl p-4 sm:p-5 shadow-sm">
+      <form id="todoForm" class="flex flex-col sm:flex-row gap-2.5">
+        <input
+          id="todoInput"
+          type="text"
+          maxlength="120"
+          placeholder="새로운 할 일을 입력하세요 (Enter로 추가)"
+          class="flex-1 px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 text-sm sm:text-base text-slate-900 placeholder-slate-400 focus:outline-none focus:bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 transition-all"
+          required
+        />
+        <button
+          type="submit"
+          class="px-5 py-3 rounded-xl bg-slate-900 hover:bg-slate-800 active:scale-[0.99] text-white text-sm font-semibold transition-all shrink-0"
+        >
+          추가하기
+        </button>
+      </form>
+    </section>
+
+    <!-- 필터 및 일괄 관리 바 -->
+    <section class="flex flex-wrap items-center justify-between gap-3 px-1">
+      <div class="inline-flex p-1 rounded-xl bg-slate-200/70">
+        <button type="button" data-filter="all" class="filter-btn px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-medium bg-white text-slate-900 shadow-sm transition-all">
+          전체
+        </button>
+        <button type="button" data-filter="active" class="filter-btn px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-medium text-slate-600 hover:text-slate-900 transition-all">
+          진행중
+        </button>
+        <button type="button" data-filter="completed" class="filter-btn px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-medium text-slate-600 hover:text-slate-900 transition-all">
+          완료
+        </button>
+      </div>
+
+      <div class="flex items-center gap-3 text-xs text-slate-500">
+        <span class="hidden sm:inline">카드를 드래그하여 순서를 변경할 수 있습니다</span>
+        <button
+          id="clearCompletedBtn"
+          type="button"
+          class="text-slate-500 hover:text-rose-600 font-medium transition-colors hidden"
+        >
+          완료 항목 삭제
+        </button>
+        <div id="resetGroup" class="inline-flex items-center gap-1.5">
+          <button
+            id="resetAllBtn"
+            type="button"
+            class="text-slate-400 hover:text-rose-600 font-medium transition-colors"
+            title="브라우저에 저장된 모든 할 일과 타이머 데이터를 초기화합니다"
+          >
+            초기화
+          </button>
+          <button
+            id="confirmResetBtn"
+            type="button"
+            class="hidden px-2 py-0.5 rounded-md bg-rose-600 hover:bg-rose-700 text-white font-semibold transition-colors"
+          >
+            정말 초기화
+          </button>
+          <button
+            id="cancelResetBtn"
+            type="button"
+            class="hidden px-1.5 py-0.5 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-600 font-medium transition-colors"
+          >
+            취소
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 할 일 목록 리스트 & 빈 상태 안내 -->
+    <section aria-label="할 일 목록">
+      <ul id="todoList" class="space-y-2.5"></ul>
+
+      <div id="emptyState" class="hidden bg-white border border-dashed border-slate-300 rounded-2xl p-10 text-center">
+        <p class="text-sm sm:text-base font-medium text-slate-600">표시할 할 일이 없습니다.</p>
+        <p class="text-xs sm:text-sm text-slate-400 mt-1">위 입력창에서 새 할 일을 추가하거나 다른 필터를 선택해 보세요.</p>
+      </div>
+    </section>
+
+  </div>
+
+  <script>
+    const STORAGE_KEY = 'focus_todo_pomodoro_browser_v1';
+    const DEFAULT_POMODORO_SEC = 25 * 60;
+
+    // 초기 샘플 데이터 (최초 접속 시 1회만 제공)
+    const INITIAL_SAMPLE_TODOS = [
+      { id: 'sample-1', title: '오늘의 핵심 업무 3가지 정리하기', completed: false, pomodoroCount: 0, order: 0 },
+      { id: 'sample-2', title: '▶ 버튼을 눌러 25분 집중 타이머 테스트하기', completed: false, pomodoroCount: 0, order: 1 },
+      { id: 'sample-3', title: '왼쪽 핸들을 드래그해 카드 순서 바꿔보기', completed: true, pomodoroCount: 1, order: 2 }
+    ];
+
+    // 안전한 메모리 폴백 저장소 (제한된 스토리지 환경 대비)
+    const memoryStorageFallback = new Map();
+    let storageAvailable = true;
+
+    function readStorageRaw(key) {
+      try {
+        if (window.localStorage) {
+          const val = window.localStorage.getItem(key);
+          storageAvailable = true;
+          return val;
+        }
+      } catch (err) {
+        storageAvailable = false;
+      }
+      return memoryStorageFallback.has(key) ? memoryStorageFallback.get(key) : null;
+    }
+
+    function writeStorageRaw(key, value) {
+      try {
+        if (window.localStorage) {
+          window.localStorage.setItem(key, value);
+          storageAvailable = true;
+          return true;
+        }
+      } catch (err) {
+        storageAvailable = false;
+      }
+      memoryStorageFallback.set(key, value);
+      return false;
+    }
+
+    function removeStorageRaw(key) {
+      try {
+        if (window.localStorage) {
+          window.localStorage.removeItem(key);
+        }
+      } catch (err) {
+        storageAvailable = false;
+      }
+      memoryStorageFallback.delete(key);
+    }
+
+    // 애플리케이션 전역 상태 (오직 브라우저 localStorage에만 저장됨)
+    let appState = {
+      todos: [],
+      filter: 'all',
+      timer: {
+        isOpen: false,
+        activeTodoId: null,
+        remainingSeconds: DEFAULT_POMODORO_SEC,
+        isRunning: false,
+        lastSavedAt: null
+      }
+    };
+
+    let timerInterval = null;
+    let draggedTodoId = null;
+    let isResetArmed = false;
+
+    // DOM 요소 캐싱
+    const els = {
+      todayDateText: document.getElementById('todayDateText'),
+      saveBadge: document.getElementById('saveBadge'),
+      saveBadgeText: document.getElementById('saveBadgeText'),
+      dashboardCard: document.getElementById('dashboardCard'),
+      pomodoroPanel: document.getElementById('pomodoroPanel'),
+      closeTimerBtn: document.getElementById('closeTimerBtn'),
+      timerStatusDot: document.getElementById('timerStatusDot'),
+      timerTaskTitle: document.getElementById('timerTaskTitle'),
+      timerDisplay: document.getElementById('timerDisplay'),
+      toggleTimerBtn: document.getElementById('toggleTimerBtn'),
+      toggleTimerIcon: document.getElementById('toggleTimerIcon'),
+      toggleTimerText: document.getElementById('toggleTimerText'),
+      resetTimerBtn: document.getElementById('resetTimerBtn'),
+      toastBanner: document.getElementById('toastBanner'),
+      toastMessage: document.getElementById('toastMessage'),
+      dismissToastBtn: document.getElementById('dismissToastBtn'),
+      todoForm: document.getElementById('todoForm'),
+      todoInput: document.getElementById('todoInput'),
+      todoList: document.getElementById('todoList'),
+      emptyState: document.getElementById('emptyState'),
+      filterBtns: document.querySelectorAll('.filter-btn'),
+      clearCompletedBtn: document.getElementById('clearCompletedBtn'),
+      resetAllBtn: document.getElementById('resetAllBtn'),
+      confirmResetBtn: document.getElementById('confirmResetBtn'),
+      cancelResetBtn: document.getElementById('cancelResetBtn'),
+      statTotal: document.getElementById('statTotal'),
+      statActive: document.getElementById('statActive'),
+      statCompleted: document.getElementById('statCompleted'),
+      statPercent: document.getElementById('statPercent'),
+      progressBar: document.getElementById('progressBar')
+    };
+
+    /* ==========================================================================
+       1. 브라우저 localStorage 영구 저장 및 복원 로직
+       ========================================================================== */
+
+    // 각 할 일의 order 필드를 현재 배열 인덱스와 동기화
+    function syncTodoOrderFields() {
+      appState.todos = appState.todos.map((item, idx) => ({
+        id: item.id,
+        title: item.title,
+        completed: Boolean(item.completed),
+        pomodoroCount: Number(item.pomodoroCount) || 0,
+        order: idx
+      }));
+    }
+
+    function saveState() {
+      try {
+        syncTodoOrderFields();
+        const savedTimestamp = Date.now();
+        const payload = {
+          todos: appState.todos,
+          filter: appState.filter,
+          timer: {
+            isOpen: Boolean(appState.timer.isOpen),
+            activeTodoId: appState.timer.activeTodoId || null,
+            remainingSeconds: Number.isFinite(appState.timer.remainingSeconds)
+              ? Math.max(0, Math.floor(appState.timer.remainingSeconds))
+              : DEFAULT_POMODORO_SEC,
+            isRunning: Boolean(appState.timer.isRunning),
+            lastSavedAt: savedTimestamp
+          }
+        };
+        appState.timer.lastSavedAt = savedTimestamp;
+        const wroteToLocal = writeStorageRaw(STORAGE_KEY, JSON.stringify(payload));
+        indicateSaved(wroteToLocal && storageAvailable);
+      } catch (error) {
+        console.warn('브라우저 localStorage 저장 실패:', error);
+        els.saveBadgeText.textContent = '메모리 임시 저장 중';
+      }
+    }
+
+    function loadState() {
+      try {
+        const raw = readStorageRaw(STORAGE_KEY);
+        if (!raw) {
+          appState.todos = INITIAL_SAMPLE_TODOS.map(item => ({ ...item }));
+          saveState();
+          return;
+        }
+
+        const parsed = JSON.parse(raw);
+        if (parsed && Array.isArray(parsed.todos)) {
+          appState.todos = parsed.todos
+            .map((item, idx) => ({
+              id: String(item.id || `todo-${idx}`),
+              title: String(item.title ?? item.text ?? '').trim(),
+              completed: Boolean(item.completed),
+              pomodoroCount: Number(item.pomodoroCount ?? item.pomodoros ?? 0) || 0,
+              order: typeof item.order === 'number' ? item.order : idx
+            }))
+            .filter(item => item.title.length > 0)
+            .sort((a, b) => a.order - b.order);
+        }
+
+        if (parsed && ['all', 'active', 'completed'].includes(parsed.filter)) {
+          appState.filter = parsed.filter;
+        }
+
+        if (parsed && parsed.timer) {
+          const loadedSec =
+            typeof parsed.timer.remainingSeconds === 'number'
+              ? parsed.timer.remainingSeconds
+              : typeof parsed.timer.remainingSec === 'number'
+                ? parsed.timer.remainingSec
+                : DEFAULT_POMODORO_SEC;
+          const loadedLastSavedAt =
+            typeof parsed.timer.lastSavedAt === 'number'
+              ? parsed.timer.lastSavedAt
+              : typeof parsed.timer.lastTickAt === 'number'
+                ? parsed.timer.lastTickAt
+                : null;
+
+          appState.timer = {
+            isOpen: Boolean(parsed.timer.isOpen),
+            activeTodoId: parsed.timer.activeTodoId || null,
+            remainingSeconds: Math.max(0, Math.floor(loadedSec)),
+            isRunning: Boolean(parsed.timer.isRunning),
+            lastSavedAt: loadedLastSavedAt
+          };
+          reconcileElapsedTimer();
+        }
+
+        syncTodoOrderFields();
+      } catch (error) {
+        console.warn('브라우저 localStorage 복원 실패:', error);
+        appState.todos = INITIAL_SAMPLE_TODOS.map(item => ({ ...item }));
+      }
+    }
+
+    // 새로고침/재접속 시 실행 중이던 타이머의 경과 시간을 계산하여 보정
+    function reconcileElapsedTimer() {
+      const t = appState.timer;
+      if (!t.isOpen) {
+        t.isRunning = false;
+        return;
+      }
+
+      const targetTodo = appState.todos.find(item => item.id === t.activeTodoId);
+      if (!targetTodo) {
+        t.isOpen = false;
+        t.activeTodoId = null;
+        t.isRunning = false;
+        t.remainingSeconds = DEFAULT_POMODORO_SEC;
+        t.lastSavedAt = null;
+        return;
+      }
+
+      if (t.isRunning && t.lastSavedAt) {
+        const elapsedSec = Math.max(0, Math.floor((Date.now() - t.lastSavedAt) / 1000));
+        if (elapsedSec > 0) {
+          const nextRemaining = Math.max(0, t.remainingSeconds - elapsedSec);
+          t.remainingSeconds = nextRemaining;
+          t.lastSavedAt = Date.now();
+
+          if (nextRemaining === 0) {
+            handleTimerComplete(false);
+          }
+        }
+      }
+    }
+
+    // 브라우저 localStorage 데이터 전체 초기화 (2단계 인라인 확인 UI 사용)
+    function setResetArmed(armed) {
+      isResetArmed = armed;
+      if (armed) {
+        els.resetAllBtn.classList.add('hidden');
+        els.confirmResetBtn.classList.remove('hidden');
+        els.cancelResetBtn.classList.remove('hidden');
+      } else {
+        els.resetAllBtn.classList.remove('hidden');
+        els.confirmResetBtn.classList.add('hidden');
+        els.cancelResetBtn.classList.add('hidden');
+      }
+    }
+
+    function resetAllBrowserData() {
+      stopTicker();
+      setResetArmed(false);
+      clearDragVisualState();
+      removeStorageRaw(STORAGE_KEY);
+
+      appState = {
+        todos: [],
+        filter: 'all',
+        timer: {
+          isOpen: false,
+          activeTodoId: null,
+          remainingSeconds: DEFAULT_POMODORO_SEC,
+          isRunning: false,
+          lastSavedAt: null
+        }
+      };
+
+      saveState();
+      renderAll();
+      showToast('브라우저에 저장된 모든 데이터가 초기화되었습니다.');
+    }
+
+    let saveBadgeTimeout = null;
+    function indicateSaved(isPersistent = true) {
+      els.saveBadgeText.textContent = isPersistent ? '브라우저에 저장됨' : '임시 저장됨';
+      els.saveBadge.classList.remove('bg-slate-100', 'text-slate-600');
+      els.saveBadge.classList.add('bg-emerald-50', 'text-emerald-700');
+
+      clearTimeout(saveBadgeTimeout);
+      saveBadgeTimeout = setTimeout(() => {
+        els.saveBadgeText.textContent = isPersistent ? '브라우저 저장됨' : '임시 저장됨';
+        els.saveBadge.classList.remove('bg-emerald-50', 'text-emerald-700');
+        els.saveBadge.classList.add('bg-slate-100', 'text-slate-600');
+      }, 900);
+    }
+
+    /* ==========================================================================
+       2. 미니 포모도로 타이머 제어 로직
+       ========================================================================== */
+
+    function formatTime(totalSec) {
+      const safeSec = Math.max(0, Math.floor(totalSec));
+      const mins = Math.floor(safeSec / 60);
+      const secs = safeSec % 60;
+      return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+    }
+
+    function openPomodoroForTodo(todoId) {
+      const todo = appState.todos.find(t => t.id === todoId);
+      if (!todo) return;
+
+      const isSameTask = appState.timer.activeTodoId === todoId;
+
+      appState.timer.isOpen = true;
+      appState.timer.activeTodoId = todoId;
+
+      if (!isSameTask || appState.timer.remainingSeconds <= 0) {
+        appState.timer.remainingSeconds = DEFAULT_POMODORO_SEC;
+      }
+
+      appState.timer.isRunning = true;
+      appState.timer.lastSavedAt = Date.now();
+
+      startTicker();
+      saveState();
+      renderAll();
+    }
+
+    function toggleTimerRunning() {
+      if (!appState.timer.isOpen || !appState.timer.activeTodoId) return;
+
+      if (appState.timer.isRunning) {
+        appState.timer.isRunning = false;
+        appState.timer.lastSavedAt = Date.now();
+        stopTicker();
+      } else {
+        if (appState.timer.remainingSeconds <= 0) {
+          appState.timer.remainingSeconds = DEFAULT_POMODORO_SEC;
+        }
+        appState.timer.isRunning = true;
+        appState.timer.lastSavedAt = Date.now();
+        startTicker();
+      }
+
+      saveState();
+      renderTimer();
+      renderTodoList();
+    }
+
+    function resetTimer() {
+      appState.timer.isRunning = false;
+      appState.timer.remainingSeconds = DEFAULT_POMODORO_SEC;
+      appState.timer.lastSavedAt = Date.now();
+      stopTicker();
+      saveState();
+      renderTimer();
+      renderTodoList();
+    }
+
+    function closeTimerPanel() {
+      appState.timer.isOpen = false;
+      appState.timer.isRunning = false;
+      appState.timer.lastSavedAt = Date.now();
+      stopTicker();
+      saveState();
+      renderAll();
+    }
+
+    function startTicker() {
+      stopTicker();
+      timerInterval = setInterval(() => {
+        if (!appState.timer.isRunning) {
+          stopTicker();
+          return;
+        }
+
+        const now = Date.now();
+        const elapsed = Math.floor((now - (appState.timer.lastSavedAt || now)) / 1000);
+        if (elapsed >= 1) {
+          appState.timer.remainingSeconds = Math.max(0, appState.timer.remainingSeconds - elapsed);
+          appState.timer.lastSavedAt = now;
+
+          if (appState.timer.remainingSeconds === 0) {
+            handleTimerComplete(true);
+          } else {
+            saveState();
+            renderTimer();
+          }
+        }
+      }, 500);
+    }
+
+    function stopTicker() {
+      if (timerInterval !== null) {
+        clearInterval(timerInterval);
+        timerInterval = null;
+      }
+    }
+
+    function handleTimerComplete(showNotification = true) {
+      appState.timer.isRunning = false;
+      appState.timer.lastSavedAt = Date.now();
+      stopTicker();
+
+      const todo = appState.todos.find(t => t.id === appState.timer.activeTodoId);
+      if (todo) {
+        todo.pomodoroCount = (Number(todo.pomodoroCount) || 0) + 1;
+      }
+
+      saveState();
+      renderAll();
+
+      if (showNotification) {
+        const taskName = todo ? `"${todo.title}"` : '선택한 작업';
+        showToast(`${taskName}의 25분 집중 세션이 완료되었습니다.`);
+      }
+    }
+
+    function showToast(msg) {
+      els.toastMessage.textContent = msg;
+      els.toastBanner.classList.remove('hidden');
+      els.toastBanner.classList.add('flex');
+    }
+
+    /* ==========================================================================
+       3. To-Do CRUD 및 필터링 로직
+       ========================================================================== */
+
+    function addTodo(title) {
+      const trimmed = title.trim();
+      if (!trimmed) return;
+
+      const newTodo = {
+        id: 'todo-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+        title: trimmed,
+        completed: false,
+        pomodoroCount: 0,
+        order: 0
+      };
+
+      appState.todos.unshift(newTodo);
+      saveState();
+      renderAll();
+    }
+
+    function toggleTodoCompleted(id) {
+      const todo = appState.todos.find(t => t.id === id);
+      if (!todo) return;
+      todo.completed = !todo.completed;
+      saveState();
+      renderAll();
+    }
+
+    function deleteTodo(id) {
+      appState.todos = appState.todos.filter(t => t.id !== id);
+
+      if (appState.timer.activeTodoId === id) {
+        appState.timer.isOpen = false;
+        appState.timer.activeTodoId = null;
+        appState.timer.isRunning = false;
+        appState.timer.remainingSeconds = DEFAULT_POMODORO_SEC;
+        appState.timer.lastSavedAt = Date.now();
+        stopTicker();
+      }
+
+      saveState();
+      renderAll();
+    }
+
+    function clearCompletedTodos() {
+      const activeIds = new Set(appState.todos.filter(t => !t.completed).map(t => t.id));
+      appState.todos = appState.todos.filter(t => !t.completed);
+
+      if (appState.timer.activeTodoId && !activeIds.has(appState.timer.activeTodoId)) {
+        closeTimerPanel();
+        return;
+      }
+
+      saveState();
+      renderAll();
+    }
+
+    function setFilter(nextFilter) {
+      appState.filter = nextFilter;
+      saveState();
+      renderFilterButtons();
+      renderTodoList();
+    }
+
+    function reorderTodosById(sourceId, targetId, insertAfter = false) {
+      if (!sourceId || !targetId || sourceId === targetId) return;
+
+      const fromIndex = appState.todos.findIndex(t => t.id === sourceId);
+      const toIndexRaw = appState.todos.findIndex(t => t.id === targetId);
+      if (fromIndex === -1 || toIndexRaw === -1) return;
+
+      const updated = [...appState.todos];
+      const [movedItem] = updated.splice(fromIndex, 1);
+
+      let targetIndex = updated.findIndex(t => t.id === targetId);
+      if (targetIndex === -1) return;
+      if (insertAfter) {
+        targetIndex += 1;
+      }
+
+      updated.splice(targetIndex, 0, movedItem);
+      appState.todos = updated;
+
+      saveState();
+      renderTodoList();
+    }
+
+    /* ==========================================================================
+       4. UI 렌더링
+       ========================================================================== */
+
+    function renderAll() {
+      renderDashboard();
+      renderTimer();
+      renderFilterButtons();
+      renderTodoList();
+    }
+
+    function renderDashboard() {
+      const total = appState.todos.length;
+      const completed = appState.todos.filter(t => t.completed).length;
+      const active = total - completed;
+      const percent = total === 0 ? 0 : Math.round((completed / total) * 100);
+
+      els.statTotal.textContent = total;
+      els.statActive.textContent = active;
+      els.statCompleted.textContent = completed;
+      els.statPercent.textContent = `${percent}%`;
+      els.progressBar.style.width = `${percent}%`;
+
+      if (completed > 0) {
+        els.clearCompletedBtn.classList.remove('hidden');
+      } else {
+        els.clearCompletedBtn.classList.add('hidden');
+      }
+    }
+
+    function renderTimer() {
+      const t = appState.timer;
+      const activeTodo = appState.todos.find(item => item.id === t.activeTodoId);
+
+      if (t.isOpen && activeTodo) {
+        els.dashboardCard.classList.remove('lg:col-span-12');
+        els.dashboardCard.classList.add('lg:col-span-7');
+        els.pomodoroPanel.classList.remove('hidden');
+
+        els.timerTaskTitle.textContent = activeTodo.title;
+        els.timerDisplay.textContent = formatTime(t.remainingSeconds);
+
+        if (t.isRunning) {
+          els.timerStatusDot.className = 'w-2 h-2 rounded-full bg-emerald-400 animate-pulse';
+          els.toggleTimerIcon.textContent = '❚❚';
+          els.toggleTimerText.textContent = '일시정지';
+          els.toggleTimerBtn.classList.remove('bg-indigo-500', 'hover:bg-indigo-400');
+          els.toggleTimerBtn.classList.add('bg-amber-500', 'hover:bg-amber-400');
+          document.title = `${formatTime(t.remainingSeconds)} · ${activeTodo.title}`;
+        } else {
+          els.timerStatusDot.className = 'w-2 h-2 rounded-full bg-slate-400';
+          els.toggleTimerIcon.textContent = '▶';
+          els.toggleTimerText.textContent = t.remainingSeconds === 0 ? '다시 시작' : '계속하기';
+          els.toggleTimerBtn.classList.remove('bg-amber-500', 'hover:bg-amber-400');
+          els.toggleTimerBtn.classList.add('bg-indigo-500', 'hover:bg-indigo-400');
+          document.title = 'Focus To-Do | 미니 포모도로 & 할 일 관리';
+        }
+      } else {
+        els.dashboardCard.classList.remove('lg:col-span-7');
+        els.dashboardCard.classList.add('lg:col-span-12');
+        els.pomodoroPanel.classList.add('hidden');
+        document.title = 'Focus To-Do | 미니 포모도로 & 할 일 관리';
+      }
+    }
+
+    function renderFilterButtons() {
+      els.filterBtns.forEach(btn => {
+        const isSelected = btn.dataset.filter === appState.filter;
+        if (isSelected) {
+          btn.className = 'filter-btn px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold bg-white text-slate-900 shadow-sm transition-all';
+        } else {
+          btn.className = 'filter-btn px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-medium text-slate-600 hover:text-slate-900 transition-all';
+        }
+      });
+    }
+
+    function renderTodoList() {
+      clearDragVisualState();
+
+      const filteredTodos = appState.todos.filter(todo => {
+        if (appState.filter === 'active') return !todo.completed;
+        if (appState.filter === 'completed') return todo.completed;
+        return true;
+      });
+
+      els.todoList.innerHTML = '';
+
+      if (filteredTodos.length === 0) {
+        els.emptyState.classList.remove('hidden');
+        return;
+      }
+
+      els.emptyState.classList.add('hidden');
+
+      filteredTodos.forEach(todo => {
+        const li = document.createElement('li');
+        const isCurrentFocus = appState.timer.isOpen && appState.timer.activeTodoId === todo.id;
+
+        li.className = `todo-item group bg-white border ${
+          isCurrentFocus ? 'border-indigo-400 ring-2 ring-indigo-500/10' : 'border-slate-200/80'
+        } rounded-2xl p-3.5 sm:p-4 shadow-sm flex items-center gap-3 transition-all select-none`;
+        li.dataset.id = todo.id;
+        li.draggable = true;
+
+        // 1) 드래그 핸들 (마우스 & 모바일 터치 공용)
+        const dragHandle = document.createElement('button');
+        dragHandle.type = 'button';
+        dragHandle.className = 'drag-handle cursor-grab active:cursor-grabbing p-1.5 -ml-1 text-slate-300 hover:text-slate-500 touch-none rounded-lg';
+        dragHandle.title = '드래그하여 순서 변경';
+        dragHandle.setAttribute('aria-label', '할 일 순서 변경 핸들');
+        dragHandle.innerHTML = `
+          <svg class="w-4 h-4 pointer-events-none" fill="currentColor" viewBox="0 0 20 20">
+            <path d="M7 4a1.5 1.5 0 11-3 0 1.5 1.5 0 013 0zm0 6a1.5 1.5 0 11-3 0 1.5 1.5 0 013 0zm0 6a1.5 1.5 0 11-3 0 1.5 1.5 0 013 0zm9-12a1.5 1.5 0 11-3 0 1.5 1.5 0 013 0zm0 6a1.5 1.5 0 11-3 0 1.5 1.5 0 013 0zm0 6a1.5 1.5 0 11-3 0 1.5 1.5 0 013 0z"/>
+          </svg>
+        `;
+
+        // 2) 완료 체크박스 버튼
+        const checkBtn = document.createElement('button');
+        checkBtn.type = 'button';
+        checkBtn.className = `w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
+          todo.completed
+            ? 'bg-emerald-500 border-emerald-500 text-white'
+            : 'border-slate-300 hover:border-indigo-500 bg-white'
+        }`;
+        checkBtn.setAttribute('aria-label', todo.completed ? '완료 취소' : '완료 표시');
+        checkBtn.textContent = todo.completed ? '✓' : '';
+        checkBtn.classList.add('text-xs', 'font-bold');
+        checkBtn.addEventListener('click', () => toggleTodoCompleted(todo.id));
+
+        // 3) 할 일 텍스트 영역
+        const contentWrap = document.createElement('div');
+        contentWrap.className = 'flex-1 min-w-0';
+
+        const textSpan = document.createElement('p');
+        textSpan.className = `text-sm sm:text-base break-words transition-colors ${
+          todo.completed ? 'line-through text-slate-400' : 'text-slate-800 font-medium'
+        }`;
+        textSpan.textContent = todo.title;
+        contentWrap.appendChild(textSpan);
+
+        // 완료한 포모도로 세션 수 표시 (1회 이상일 때만 깔끔하게 표시)
+        if (todo.pomodoroCount > 0) {
+          const badge = document.createElement('span');
+          badge.className = 'inline-block mt-1 text-[11px] font-medium px-2 py-0.5 rounded-md bg-slate-100 text-slate-600';
+          badge.textContent = `집중 완료 ${todo.pomodoroCount}회`;
+          contentWrap.appendChild(badge);
+        }
+
+        // 4) 우측 액션 버튼 그룹 (포모도로 ▶ 버튼 + 삭제 버튼)
+        const actions = document.createElement('div');
+        actions.className = 'flex items-center gap-1.5 shrink-0';
+
+        const playBtn = document.createElement('button');
+        playBtn.type = 'button';
+        playBtn.title = '25분 집중 타이머 시작';
+        playBtn.setAttribute('aria-label', `"${todo.title}" 25분 집중 타이머 시작`);
+        const isPlayingThis = isCurrentFocus && appState.timer.isRunning;
+        playBtn.className = `px-2.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1 transition-all ${
+          isPlayingThis
+            ? 'bg-indigo-600 text-white shadow-sm'
+            : isCurrentFocus
+              ? 'bg-indigo-50 text-indigo-700 border border-indigo-200'
+              : 'bg-slate-100 hover:bg-indigo-600 text-slate-700 hover:text-white'
+        }`;
+        playBtn.textContent = isPlayingThis ? '❚❚' : '▶';
+        playBtn.addEventListener('click', () => openPomodoroForTodo(todo.id));
+
+        const deleteBtn = document.createElement('button');
+        deleteBtn.type = 'button';
+        deleteBtn.title = '삭제';
+        deleteBtn.setAttribute('aria-label', '할 일 삭제');
+        deleteBtn.className = 'p-2 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors';
+        deleteBtn.innerHTML = `
+          <svg class="w-4 h-4 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
+          </svg>
+        `;
+        deleteBtn.addEventListener('click', () => deleteTodo(todo.id));
+
+        actions.appendChild(playBtn);
+        actions.appendChild(deleteBtn);
+
+        li.appendChild(dragHandle);
+        li.appendChild(checkBtn);
+        li.appendChild(contentWrap);
+        li.appendChild(actions);
+
+        attachDragEvents(li, dragHandle);
+        els.todoList.appendChild(li);
+      });
+    }
+
+    /* ==========================================================================
+       5. 마우스 & 모바일 터치 드래그 앤 드롭 정렬
+       ========================================================================== */
+
+    function clearDragVisualState() {
+      draggedTodoId = null;
+      document.querySelectorAll('.todo-item').forEach(el => {
+        el.classList.remove('dragging', 'drag-over-top', 'drag-over-bottom');
+      });
+    }
+
+    function attachDragEvents(li, handle) {
+      // 데스크톱 HTML5 Drag & Drop
+      li.addEventListener('dragstart', (e) => {
+        draggedTodoId = li.dataset.id;
+        li.classList.add('dragging');
+        if (e.dataTransfer) {
+          e.dataTransfer.effectAllowed = 'move';
+          e.dataTransfer.setData('text/plain', draggedTodoId);
+        }
+      });
+
+      li.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        const activeId = draggedTodoId || (e.dataTransfer ? e.dataTransfer.getData('text/plain') : null);
+        if (!activeId || activeId === li.dataset.id) return;
+
+        const rect = li.getBoundingClientRect();
+        const isBottomHalf = (e.clientY - rect.top) > rect.height / 2;
+
+        li.classList.remove('drag-over-top', 'drag-over-bottom');
+        li.classList.add(isBottomHalf ? 'drag-over-bottom' : 'drag-over-top');
+      });
+
+      li.addEventListener('dragleave', (e) => {
+        if (!li.contains(e.relatedTarget)) {
+          li.classList.remove('drag-over-top', 'drag-over-bottom');
+        }
+      });
+
+      li.addEventListener('drop', (e) => {
+        e.preventDefault();
+        const sourceId = draggedTodoId || (e.dataTransfer ? e.dataTransfer.getData('text/plain') : null);
+        const rect = li.getBoundingClientRect();
+        const isBottomHalf = (e.clientY - rect.top) > rect.height / 2;
+        li.classList.remove('drag-over-top', 'drag-over-bottom');
+
+        if (sourceId && sourceId !== li.dataset.id) {
+          reorderTodosById(sourceId, li.dataset.id, isBottomHalf);
+        }
+        clearDragVisualState();
+      });
+
+      li.addEventListener('dragend', () => {
+        clearDragVisualState();
+      });
+
+      // 모바일 터치 드래그 지원 (핸들 터치 시 작동)
+      let touchDragging = false;
+      let currentTargetLi = null;
+      let insertAfterTarget = false;
+
+      const resetTouchDrag = () => {
+        touchDragging = false;
+        currentTargetLi = null;
+        insertAfterTarget = false;
+        clearDragVisualState();
+      };
+
+      handle.addEventListener('touchstart', (e) => {
+        if (e.touches.length !== 1) return;
+        touchDragging = true;
+        draggedTodoId = li.dataset.id;
+        li.classList.add('dragging');
+      }, { passive: true });
+
+      handle.addEventListener('touchmove', (e) => {
+        if (!touchDragging || e.touches.length === 0) return;
+        e.preventDefault();
+
+        const touch = e.touches[0];
+        const elemBelow = document.elementFromPoint(touch.clientX, touch.clientY);
+        const targetLi = elemBelow ? elemBelow.closest('.todo-item') : null;
+
+        document.querySelectorAll('.todo-item').forEach(el => {
+          el.classList.remove('drag-over-top', 'drag-over-bottom');
+        });
+
+        if (targetLi && targetLi.dataset.id !== draggedTodoId) {
+          const rect = targetLi.getBoundingClientRect();
+          insertAfterTarget = (touch.clientY - rect.top) > rect.height / 2;
+          targetLi.classList.add(insertAfterTarget ? 'drag-over-bottom' : 'drag-over-top');
+          currentTargetLi = targetLi;
+        } else {
+          currentTargetLi = null;
+        }
+      }, { passive: false });
+
+      handle.addEventListener('touchend', () => {
+        if (!touchDragging) return;
+        const sourceId = draggedTodoId;
+        const targetId = currentTargetLi ? currentTargetLi.dataset.id : null;
+        const after = insertAfterTarget;
+
+        resetTouchDrag();
+
+        if (sourceId && targetId && sourceId !== targetId) {
+          reorderTodosById(sourceId, targetId, after);
+        }
+      });
+
+      handle.addEventListener('touchcancel', resetTouchDrag);
+    }
+
+    /* ==========================================================================
+       6. 이벤트 바인딩 및 초기화
+       ========================================================================== */
+
+    let isInitialized = false;
+
+    function init() {
+      if (isInitialized) return;
+      isInitialized = true;
+
+      // 오늘 날짜 표시
+      const now = new Date();
+      els.todayDateText.textContent = now.toLocaleDateString('ko-KR', {
+        year: 'numeric',
+        month: 'long',
+        day: 'numeric',
+        weekday: 'long'
+      });
+
+      // 저장된 상태 복원
+      loadState();
+
+      // 만약 복원된 타이머가 실행 중이라면 인터벌 시작
+      if (appState.timer.isOpen && appState.timer.isRunning && appState.timer.remainingSeconds > 0) {
+        startTicker();
+      }
+
+      // 폼 제출
+      els.todoForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        addTodo(els.todoInput.value);
+        els.todoInput.value = '';
+        els.todoInput.focus();
+      });
+
+      // 필터 버튼
+      els.filterBtns.forEach(btn => {
+        btn.addEventListener('click', () => setFilter(btn.dataset.filter));
+      });
+
+      // 완료 항목 일괄 삭제
+      els.clearCompletedBtn.addEventListener('click', clearCompletedTodos);
+
+      // 브라우저 저장소 전체 초기화 (2단계 인라인 확인)
+      els.resetAllBtn.addEventListener('click', () => setResetArmed(true));
+      els.confirmResetBtn.addEventListener('click', resetAllBrowserData);
+      els.cancelResetBtn.addEventListener('click', () => setResetArmed(false));
+
+      // 타이머 컨트롤
+      els.toggleTimerBtn.addEventListener('click', toggleTimerRunning);
+      els.resetTimerBtn.addEventListener('click', resetTimer);
+      els.closeTimerBtn.addEventListener('click', closeTimerPanel);
+      els.dismissToastBtn.addEventListener('click', () => {
+        els.toastBanner.classList.add('hidden');
+        els.toastBanner.classList.remove('flex');
+      });
+
+      // 탭 전환/창 종료 시 실행 중이던 타이머 경과 시간 저장 및 인터벌 정리
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden) {
+          if (appState.timer.isRunning) {
+            saveState();
+          }
+        } else if (appState.timer.isOpen && appState.timer.isRunning) {
+          reconcileElapsedTimer();
+          saveState();
+          renderAll();
+          if (appState.timer.isRunning && appState.timer.remainingSeconds > 0) {
+            startTicker();
+          }
+        }
+      });
+
+      window.addEventListener('pagehide', () => {
+        if (appState.timer.isRunning) {
+          saveState();
+        }
+        stopTicker();
+      });
+
+      renderAll();
+    }
+
+    if (document.readyState === 'loading') {
+      window.addEventListener('DOMContentLoaded', init, { once: true });
+    } else {
+      init();
+    }
+  </script>
+</body>
+</html>
